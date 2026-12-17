@@ -1,10 +1,4 @@
 name: Test
-
-on:
-  push:
-    branches:
-      - master
-
 jobs:
   test:
     name: Test
@@ -15,34 +9,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image-name: [
-            'archlinux'
-        ] 
-
+        image-name:
+        - archlinux
     steps:
     - uses: actions/checkout@v4
     - name: Install Dependencies
       run: yarn global add @devcontainers/cli ajv-cli ajv-formats
-    
     - name: Run tests for '${{ matrix.image-name }}'
       shell: bash
-      run: |
-        make up IMAGE_NAME=${{ matrix.image-name }}
+      run: 'make up IMAGE_NAME=${{ matrix.image-name }}
+
         make test IMAGE_NAME=${{ matrix.image-name }}
 
+        '
   semantic-release:
     name: Semantic Release
-    needs: [test]
+    needs:
+    - test
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
     permissions:
-        contents: write
-        issues: write
+      contents: write
+      issues: write
     steps:
-        - uses: actions/checkout@v4
-        - name: Run semantic-release
-          run: |
-              yarn global add semantic-release@17
-              semantic-release
-          env:
-              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - uses: actions/checkout@v4
+    - name: Run semantic-release
+      run: 'yarn global add semantic-release@17
+
+        semantic-release
+
+        '
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+'on':
+  push:
+    branches:
+    - master
+  workflow_dispatch: null

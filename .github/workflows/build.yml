@@ -1,15 +1,4 @@
 name: Build
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - master
-    paths:
-      - 'src/**'
-      # To prevent the workflow from triggering itself
-      - '!src/*/README.md'
-
 jobs:
   validate-metadata:
     name: Validate Metadata
@@ -19,14 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image-name: ['archlinux']
+        image-name:
+        - archlinux
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Dependencies
-        run: yarn global add ajv-cli ajv-formats
-      - name: Validate Metadata
-        run: make IMAGE_NAME=${{ matrix.image-name }} validate
-
+    - uses: actions/checkout@v4
+    - name: Install Dependencies
+      run: yarn global add ajv-cli ajv-formats
+    - name: Validate Metadata
+      run: make IMAGE_NAME=${{ matrix.image-name }} validate
   build-push:
     name: Build and Push Docker Image
     needs: validate-metadata
@@ -38,11 +27,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image-name: ['archlinux']
+        image-name:
+        - archlinux
     outputs:
       INCREMENT: ${{ steps.increment.outputs.INCREMENT }}
       VERSION: ${{ steps.bump-version.outputs.VERSION }}
-    
     steps:
     - uses: actions/checkout@v4
       with:
@@ -50,99 +39,57 @@ jobs:
     - name: Determine Increment Type
       id: increment
       shell: bash
-      run: |
-        set -x
-        chmod +x ./scripts/determine-increment.sh
-        # Get the previous tag for the matrix image
-        PREVIOUS_TAG=$(git tag --list "${{ matrix.image-name }}_v*" | sort -V | tail -n 1 || echo "")
-        if [ -n "$PREVIOUS_TAG" ]; then
-          PREVIOUS_SHA=$(git rev-list -n 1 $PREVIOUS_TAG)
-        else
-          PREVIOUS_SHA=${{ github.event.before }}
-        fi
-        set +x
-        INCREMENT=$(./scripts/determine-increment.sh \
-          ./src/${{ matrix.image-name }} \
-          $PREVIOUS_SHA \
-          ${{ github.sha }}
-        )
-        echo "INCREMENT=$INCREMENT" >> $GITHUB_OUTPUT
-      
+      run: "set -x\nchmod +x ./scripts/determine-increment.sh\n# Get the previous tag for the matrix image\nPREVIOUS_TAG=$(git tag --list \"${{ matrix.image-name }}_v*\" | sort -V | tail -n 1 || echo \"\")\nif [ -n \"$PREVIOUS_TAG\" ]; then\n  PREVIOUS_SHA=$(git rev-list -n 1 $PREVIOUS_TAG)\nelse\n  PREVIOUS_SHA=${{ github.event.before }}\nfi\nset +x\nINCREMENT=$(./scripts/determine-increment.sh \\\n  ./src/${{ matrix.image-name }} \\\n  $PREVIOUS_SHA \\\n  ${{ github.sha }}\n)\necho \"INCREMENT=$INCREMENT\" >> $GITHUB_OUTPUT\n"
     - name: Install Dependencies
       run: yarn global add @devcontainers/cli semver
-  
     - name: Bump Version
       id: bump-version
       shell: bash
-      run: |
-        set -x
-        chmod +x ./scripts/bump-version.sh
-        ./scripts/bump-version.sh \
-          ./src/${{ matrix.image-name }} \
-          ${{ steps.increment.outputs.INCREMENT }}
-        VERSION=$(cat ./src/${{ matrix.image-name }}/metadata.json | jq -r '.version')
-        echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-
+      run: "set -x\nchmod +x ./scripts/bump-version.sh\n./scripts/bump-version.sh \\\n  ./src/${{ matrix.image-name }} \\\n  ${{ steps.increment.outputs.INCREMENT }}\nVERSION=$(cat ./src/${{ matrix.image-name }}/metadata.json | jq -r '.version')\necho \"VERSION=$VERSION\" >> $GITHUB_OUTPUT\n"
     - name: Set up QEMU
       uses: docker/setup-qemu-action@v3
-
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
-
     - name: Login to GitHub Container Registry
       uses: docker/login-action@v3
       with:
         registry: ghcr.io
         username: ${{ github.repository_owner }}
         password: ${{ secrets.GITHUB_TOKEN }}
-          
     - name: Build and Push Docker image for '${{ matrix.image-name }}'
       shell: bash
-      run: |
-        REPO_NAME=$(echo "${{ github.repository }}" | awk -F '/' '{print $2}')
+      run: 'REPO_NAME=$(echo "${{ github.repository }}" | awk -F ''/'' ''{print $2}'')
+
         chmod +x ./scripts/build.sh
+
         ./scripts/build.sh $REPO_NAME/${{ matrix.image-name }} ./src/${{ matrix.image-name }}
 
+        '
     - name: Generate README for '${{ matrix.image-name }}'
       shell: bash
-      run: |
-        ./scripts/generate-readme.sh ${{ matrix.image-name }}
+      run: './scripts/generate-readme.sh ${{ matrix.image-name }}
 
+        '
     - name: Create PR for Documentation
       shell: bash
       working-directory: ./src/${{ matrix.image-name }}
       env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-          set -e
-          echo "Start."
-          git config --global user.email ${{vars.GH_ACTIONS_USERNAME}}@users.noreply.github.com
-          git config --global user.name ${{vars.GH_ACTIONS_USERNAME}}
-          git config pull.rebase false
-          branch=automated-documentation-update-$GITHUB_RUN_ID
-          git checkout -b $branch
-          git add ./README.md ./metadata.json
-          git commit -m "chore(docs/${{ matrix.image-name }}): Automated documentation update [skip ci]"
-          git push origin $branch
-          gh pr create \
-              --title "chore(docs/${{ matrix.image-name }}): Automated documentation update" \
-              --body "Automated documentation update for ${{ matrix.image-name }}." \
-              --label "documentation" \
-              --assignee ${{ github.actor }} \
-              --reviewer ${{ github.actor }}
-          echo "End."
-
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: "set -e\necho \"Start.\"\ngit config --global user.email ${{vars.GH_ACTIONS_USERNAME}}@users.noreply.github.com\ngit config --global user.name ${{vars.GH_ACTIONS_USERNAME}}\ngit config pull.rebase false\nbranch=automated-documentation-update-$GITHUB_RUN_ID\ngit checkout -b $branch\ngit add ./README.md ./metadata.json\ngit commit -m \"chore(docs/${{ matrix.image-name }}): Automated documentation update [skip ci]\"\ngit push origin $branch\ngh pr create \\\n    --title \"chore(docs/${{ matrix.image-name }}): Automated documentation update\" \\\n    --body \"Automated documentation update for ${{ matrix.image-name }}.\" \\\n    --label \"documentation\" \\\n    --assignee ${{ github.actor }} \\\n    --reviewer ${{ github.actor }}\necho \"End.\"\n"
     - name: Create Release
       uses: softprops/action-gh-release@v2
       with:
-        files: |
-          src/${{ matrix.image-name }}/README.md
+        files: 'src/${{ matrix.image-name }}/README.md
+
+          '
         token: ${{ secrets.GITHUB_TOKEN }}
-        tag_name: "${{ matrix.image-name }}_v${{ steps.bump-version.outputs.VERSION }}"
+        tag_name: ${{ matrix.image-name }}_v${{ steps.bump-version.outputs.VERSION }}
         target_commitish: ${{ github.sha }}
-        name: "${{ matrix.image-name }} v${{ steps.bump-version.outputs.VERSION }}"
+        name: ${{ matrix.image-name }} v${{ steps.bump-version.outputs.VERSION }}
         body_path: src/${{ matrix.image-name }}/README.md
         make_latest: false
         draft: false
         prerelease: false
         repository: ${{ github.repository }}
+'on':
+  workflow_dispatch: null
